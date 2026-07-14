@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>audio suite pro</title>
+    <!-- 引入外部 CSS 文件 -->
+    <link rel="stylesheet" href="style.css">
+    <!-- 引入 Tailwind (你之前代码里有的) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+
+<body class="py-24 px-8">
+    <!-- 背景颜色更换控制面板 -->
+<div class="theme-switcher">
+    <p class="theme-title">背景颜色更换</p>
+    <div class="dot-container">
+        <!-- 重新挑选的 5 种明显区别的颜色 -->
+        <span class="dot" onclick="changeBg('#f5f5f7')" style="background: #f5f5f7;" title="标准灰"></span>
+        <span class="dot" onclick="changeBg('#d6e4ff')" style="background: #d6e4ff;" title="科技蓝"></span>
+        <span class="dot" onclick="changeBg('#dff0d8')" style="background: #dff0d8;" title="清爽绿"></span>
+        <span class="dot" onclick="changeBg('#faeadd')" style="background: #faeadd;" title="复古暖"></span>
+        <span class="dot" onclick="changeBg('#eadff2')" style="background: #eadff2;" title="丁香紫"></span>
+    </div>
+</div>
+
+    <div class="max-w-7xl mx-auto">
+        
+        <!-- 顶部标题 -->
+        <header class="text-center mb-24">
+            <h1 class="hero-title italic mb-6">欢迎来到音频文件转换系统</h1>
+            <p class="text-2xl times text-gray-400 italic lowercase tracking-widest">
+                可转换 mflac / mgg / ogg / kgg / kgm / kgma / ncm 格式文件
+            </p>
+        </header>
+
+        <!-- 上方三格 -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-10 mb-10">
+            
+            <!-- 卡片 1: QQ (修改为点击跳转到步骤页) -->
+                <a href="steps.html?type=mgg_mflac" class="dji-card-pro p-10" style="text-decoration: none;">
+                    <h2 class="natural-title italic mb-6">
+                        <span class="lowercase">mflac/mgg</span> 转 <span class="uppercase">MP3</span>
+                    </h2>
+                </a>
+
+            <!-- 卡片 2: 批量 (改回原来的状态，删掉下方小字) -->
+            <a href="http://localhost:8080" target="_blank" class="dji-card-pro p-10">
+                <h2 class="natural-title italic leading-tight">
+                    <span class="lowercase">kgg/kgm/</span><br>
+                    <span class="lowercase">ncm/kgma</span> 转 <span class="uppercase">MP3</span>
+                </h2>
+                <!-- 问题 1: 已删除此处的辅助说明小字 -->
+            </a>
+
+            <!-- 卡片 3: OGG (删掉下方小字) -->
+            <a href="ogg/index.html" target="_blank" class="dji-card-pro p-10 text-center">
+                <h2 class="natural-title italic">
+                    <span class="lowercase">ogg</span> 转 <span class="uppercase">MP3</span>
+                </h2>
+                <!-- 问题 1: 已删除此处的辅助说明小字 -->
+            </a>
+
+        </div>
+
+        <!-- 下部长条 -->
+        <div class="dji-card-pro !min-h-0 p-16 !items-stretch">
+            <h3 class="text-3xl font-black mb-16 italic text-center md:text-left">
+                在线 <span class="lowercase">flac</span> 格式文件转 <span class="uppercase">MP3</span> 格式
+            </h3>
+            
+            <!-- 三格居中小框 -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8 mb-12">
+                <a href="https://www.zamzar.com/" target="_blank" class="box-centered">
+                    <span class="times lowercase font-bold text-2xl uppercase tracking-tight">zamzar</span>
+                </a>
+                <a href="https://cloudconvert.com/flac-to-mp3" target="_blank" class="box-centered">
+                    <span class="times lowercase font-bold text-2xl uppercase tracking-tight">cloudconvert</span>
+                </a>
+                <a href="https://convertio.co/zh/flac-mp3/" target="_blank" class="box-centered">
+                    <span class="times lowercase font-bold text-2xl uppercase tracking-tight">convertio</span>
+                </a>
+            </div>
+
+            <div class="text-right">
+                <p class="text-lg text-gray-300 italic">如果都不能用去网上找，一大把</p>
+            </div>
+        </div>
+
+        <!-- 页脚 -->
+        <footer class="mt-20 flex justify-end">
+            <p class="text-3xl font-black italic">
+                你的 <span class="uppercase times tracking-tighter">star</span> (星星) 是对我最大的鼓舞
+            </p>
+        </footer>
+    </div>
+
+    
+    <!-- 在 body 结束前引入外部 JS 文件 -->
+    <script src="script.js"></script>
+
+    
+</body>
+</html>

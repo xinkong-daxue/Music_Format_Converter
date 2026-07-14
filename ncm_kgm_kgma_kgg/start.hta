@@ -1,0 +1,450 @@
+﻿<!DOCTYPE html>
+<html>
+<head>
+  <title>酷狗音乐转换工具</title>
+  <meta charset="utf-8">
+  <HTA:APPLICATION
+    ID="KugoConverter"
+    APPLICATIONNAME="酷狗音乐转换工具"
+    BORDER="thin"
+    BORDERSTYLE="normal"
+    INNERBORDER="no"
+    MAXIMIZEBUTTON="no"
+    MINIMIZEBUTTON="yes"
+    SCROLL="no"
+    SINGLEINSTANCE="yes"
+    WINDOWSTATE="normal"
+  />
+  <style>
+    body {
+      font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      margin: 0;
+      padding: 40px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      box-sizing: border-box;
+    }
+    h1 { font-size: 24px; margin-bottom: 8px; color: #38bdf8; }
+    .subtitle { color: #94a3b8; margin-bottom: 32px; font-size: 14px; }
+    #status {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 16px 24px;
+      min-width: 420px;
+      text-align: center;
+      font-size: 14px;
+      line-height: 1.8;
+    }
+    .success { color: #4ade80; }
+    .error { color: #f87171; }
+    .warn { color: #fbbf24; }
+    .info { color: #94a3b8; }
+    .btn-row {
+      margin-top: 20px;
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .btn {
+      padding: 10px 22px;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .btn-stop { background: #dc2626; }
+    .btn-stop:hover { background: #b91c1c; }
+    .btn-restart { background: #0f766e; }
+    .btn-restart:hover { background: #0d9488; }
+  </style>
+</head>
+<body>
+  <h1 id="appTitle">酷狗音乐转换工具</h1>
+  <p class="subtitle">支持 KGG / KGM / KGMA / VPR / NCM 转换</p>
+  <div id="status">正在启动服务...</div>
+  <div class="btn-row">
+    <button id="stopBtn" class="btn btn-stop" style="display:none" onclick="stopServer()">停止服务并退出</button>
+    <button id="restartBtn" class="btn btn-restart" style="display:none" onclick="restartServer()">重启服务</button>
+  </div>
+
+  <script language="javascript">
+    var shell = new ActiveXObject("WScript.Shell");
+    var fso = new ActiveXObject("Scripting.FileSystemObject");
+    var appPath = unescape(location.pathname.replace(/\//g, "\\")).replace(/^\\/, "");
+    var appDir = fso.GetParentFolderName(appPath);
+
+    var exePath = appDir + "\\backend\\bin\\kugo-converter.exe";
+    var ffmpegPath = appDir + "\\tools\\ffmpeg.exe";
+    var port = 8080;
+    var serverPid = 0;
+    var browserOpened = false;
+    var appVersion = "dev";
+
+    var healthTimer = null;
+    var healthCheckInFlight = false;
+    var healthFailCount = 0;
+    var healthFailThreshold = 3;
+    var healthCheckIntervalMs = 5000;
+    var lastRenderedStatus = "";
+
+    function trimText(value) {
+      return String(value || "").replace(/^\s+|\s+$/g, "");
+    }
+
+    function readAppVersion() {
+      try {
+        var versionPath = appDir + "\\VERSION";
+        if (!fso.FileExists(versionPath)) return "dev";
+        var textFile = fso.OpenTextFile(versionPath, 1, false, -2);
+        var firstLine = textFile.AtEndOfStream ? "" : textFile.ReadLine();
+        textFile.Close();
+        var version = trimText(firstLine)
+          .replace(/^\uFEFF/, "")
+          .replace(/^ï»¿/, "")
+          .replace(/^锘\?/, "");
+        return version || "dev";
+      } catch (e) {
+        return "dev";
+      }
+    }
+
+    function applyAppVersion(version) {
+      appVersion = trimText(version) || "dev";
+      document.title = "酷狗音乐转换工具 " + appVersion;
+      var titleEl = document.getElementById("appTitle");
+      if (titleEl) {
+        titleEl.innerText = "酷狗音乐转换工具 " + appVersion;
+      }
+    }
+
+    function setStatus(lines) {
+      var html = lines.join("");
+      if (html === lastRenderedStatus) return;
+      lastRenderedStatus = html;
+      document.getElementById("status").innerHTML = html;
+    }
+
+    function setButtons(stopVisible, restartVisible) {
+      document.getElementById("stopBtn").style.display = stopVisible ? "inline-block" : "none";
+      document.getElementById("restartBtn").style.display = restartVisible ? "inline-block" : "none";
+    }
+
+    function isPortBusy() {
+      try {
+        var cmd = 'cmd /c netstat -ano | findstr ":' + port + ' " | findstr LISTENING';
+        var exec = shell.Exec(cmd);
+        var output = exec.StdOut.ReadAll();
+        return output && output.indexOf(':' + port) >= 0;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function listListeningPids(p) {
+      var pids = [];
+      try {
+        var cmd = 'cmd /c netstat -ano | findstr ":' + p + ' " | findstr LISTENING';
+        var exec = shell.Exec(cmd);
+        var output = exec.StdOut.ReadAll();
+        var lines = output.split(/\r?\n/);
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i].replace(/^\s+|\s+$/g, "");
+          if (!line) continue;
+          var match = line.match(/LISTENING\s+(\d+)\s*$/i);
+          if (match && match[1]) pids.push(match[1]);
+        }
+      } catch (e) {}
+      return pids;
+    }
+
+    function getProcessNameByPid(pid) {
+      try {
+        var cmd = 'cmd /c tasklist /FI "PID eq ' + pid + '" /FO CSV /NH';
+        var exec = shell.Exec(cmd);
+        var output = exec.StdOut.ReadAll().replace(/^\s+|\s+$/g, "");
+        if (!output || output.indexOf("INFO:") === 0) return "";
+        if (output.charAt(0) === '"') {
+          var sep = output.indexOf('","');
+          if (sep > 1) return output.substring(1, sep);
+        }
+        return output.split(",")[0].replace(/"/g, "");
+      } catch (e) {
+        return "";
+      }
+    }
+
+    function killPort(p) {
+      var pids = listListeningPids(p);
+      if (!pids.length) return true;
+
+      var killed = false;
+      for (var i = 0; i < pids.length; i++) {
+        var pid = pids[i];
+        var processName = getProcessNameByPid(pid).toLowerCase();
+        if (processName === "kugo-converter.exe") {
+          shell.Run("taskkill /F /PID " + pid, 0, true);
+          killed = true;
+          continue;
+        }
+        setStatus([
+          '<div class="error">端口 ' + p + ' 被进程占用：' + (processName || "未知进程") + ' (PID ' + pid + ')</div>',
+          '<div class="info">为避免误杀，未自动结束该进程，请手动处理后重试。</div>'
+        ]);
+        return false;
+      }
+      return killed || !isPortBusy();
+    }
+
+    function sleep(ms) {
+      var sec = Math.ceil(ms / 1000);
+      shell.Run("cmd /c ping -n " + (sec + 1) + " 127.0.0.1 > nul", 0, true);
+    }
+
+    function createHttpClient() {
+      try { return new ActiveXObject("MSXML2.XMLHTTP.6.0"); } catch (e1) {}
+      try { return new ActiveXObject("MSXML2.XMLHTTP"); } catch (e2) {}
+      try { return new ActiveXObject("Microsoft.XMLHTTP"); } catch (e3) {}
+      return null;
+    }
+
+    function parseJsonSafe(text) {
+      try {
+        if (window.JSON && window.JSON.parse) return window.JSON.parse(text);
+        return eval("(" + text + ")");
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function checkHealth(callback) {
+      var xhr = createHttpClient();
+      if (!xhr) {
+        callback(false, null, "无法创建 HTTP 客户端");
+        return;
+      }
+      var url = "http://127.0.0.1:" + port + "/api/health?_ts=" + new Date().getTime();
+      var done = false;
+      var timeoutTimer = null;
+      function finish(ok, payload, reason) {
+        if (done) return;
+        done = true;
+        if (timeoutTimer) window.clearTimeout(timeoutTimer);
+        callback(ok, payload, reason);
+      }
+      try {
+        xhr.open("GET", url, true);
+        xhr.setRequestHeader("Cache-Control", "no-cache");
+        timeoutTimer = window.setTimeout(function() {
+          try { xhr.abort(); } catch (e) {}
+          finish(false, null, "请求超时");
+        }, 3500);
+        xhr.onreadystatechange = function() {
+          if (xhr.readyState !== 4) return;
+          if (xhr.status === 200) {
+            var payload = parseJsonSafe(xhr.responseText) || {};
+            finish(true, payload, "");
+            return;
+          }
+          finish(false, null, "HTTP " + xhr.status);
+        };
+        xhr.send();
+      } catch (e) {
+        finish(false, null, e.message || "请求失败");
+      }
+    }
+
+    function stopHealthMonitor() {
+      if (healthTimer) {
+        window.clearInterval(healthTimer);
+        healthTimer = null;
+      }
+      healthCheckInFlight = false;
+    }
+
+    function markServerStopped(reason) {
+      stopHealthMonitor();
+      setStatus([
+        '<div class="error">服务已停止响应</div>',
+        '<div class="info">原因：' + (reason || "健康检查失败") + '</div>',
+        '<div class="warn">请点击“重启服务”恢复运行。</div>'
+      ]);
+      setButtons(true, true);
+    }
+
+    function renderServerRunningStatus(payload) {
+      var ver = payload && payload.version ? payload.version : appVersion;
+      var uptime = payload && payload.uptime ? payload.uptime : "0s";
+      setStatus([
+        '<div class="success">服务已启动并通过健康检查</div>',
+        '<div class="info">地址：http://localhost:' + port + '</div>',
+        '<div class="info">版本：' + ver + '，运行时长：' + uptime + '</div>'
+      ]);
+      setButtons(true, false);
+    }
+
+    function startHealthMonitor() {
+      stopHealthMonitor();
+      healthFailCount = 0;
+      healthTimer = window.setInterval(function() {
+        if (healthCheckInFlight) return;
+        healthCheckInFlight = true;
+        checkHealth(function(ok, payload, reason) {
+          healthCheckInFlight = false;
+          if (ok) {
+            healthFailCount = 0;
+            renderServerRunningStatus(payload);
+            return;
+          }
+          healthFailCount += 1;
+          if (healthFailCount >= healthFailThreshold) {
+            markServerStopped("连续 " + healthFailThreshold + " 次检查失败（" + reason + "）");
+          }
+        });
+      }, healthCheckIntervalMs);
+    }
+
+    function openBrowserOnce() {
+      if (browserOpened) return;
+      browserOpened = true;
+      var openUrl = "http://localhost:" + port + "/?_ts=" + new Date().getTime();
+      shell.Run('cmd /c start "" "' + openUrl + '"', 0, false);
+    }
+
+    function waitForServerReady(attempt, maxAttempts) {
+      checkHealth(function(ok, payload, reason) {
+        if (ok) {
+          renderServerRunningStatus(payload);
+          openBrowserOnce();
+          startHealthMonitor();
+          return;
+        }
+
+        if (attempt >= maxAttempts) {
+          setStatus([
+            '<div class="error">服务启动超时，健康检查未通过</div>',
+            '<div class="info">最后错误：' + (reason || "未知错误") + '</div>',
+            '<div class="warn">可点击“重启服务”重试。</div>'
+          ]);
+          setButtons(true, true);
+          return;
+        }
+
+        setStatus([
+          '<div class="warn">服务已启动，正在等待健康检查通过...</div>',
+          '<div class="info">第 ' + (attempt + 1) + '/' + maxAttempts + ' 次检测</div>'
+        ]);
+        window.setTimeout(function() {
+          waitForServerReady(attempt + 1, maxAttempts);
+        }, 500);
+      });
+    }
+
+    function startup() {
+      window.resizeTo(580, 450);
+      stopHealthMonitor();
+      healthFailCount = 0;
+      browserOpened = false;
+      setButtons(false, false);
+
+      if (!fso.FileExists(exePath)) {
+        setStatus([
+          '<div class="error">未找到 kugo-converter.exe</div>',
+          '<div class="info">预期路径：backend\\bin\\</div>'
+        ]);
+        return;
+      }
+
+      if (!fso.FileExists(ffmpegPath)) {
+        setStatus([
+          '<div class="warn">警告：未找到 ffmpeg.exe</div>',
+          '<div class="info">转码功能可能不可用</div>'
+        ]);
+      }
+
+      if (isPortBusy()) {
+        setStatus(['<div class="warn">端口 ' + port + ' 被占用，正在强制释放...</div>']);
+        if (!killPort(port)) return;
+        sleep(1000);
+        if (isPortBusy()) {
+          setStatus([
+            '<div class="error">端口 ' + port + ' 仍被占用，无法释放。</div>',
+            '<div class="info">请手动关闭占用该端口的程序后重试。</div>'
+          ]);
+          return;
+        }
+      }
+
+      var cmd = '"' + exePath + '" --addr :' + port + ' --ffmpeg "' + ffmpegPath + '"';
+      try {
+        var wmi = GetObject("winmgmts:\\\\.\\root\\cimv2");
+        var startupCfg = wmi.Get("Win32_ProcessStartup").SpawnInstance_();
+        startupCfg.ShowWindow = 0;
+        var procClass = wmi.Get("Win32_Process");
+        var inParams = procClass.Methods_("Create").InParameters.SpawnInstance_();
+        inParams.CommandLine = cmd;
+        inParams.CurrentDirectory = appDir;
+        inParams.ProcessStartupInformation = startupCfg;
+        var outParams = procClass.ExecMethod_("Create", inParams);
+        if (outParams.ReturnValue !== 0) {
+          throw new Error("进程创建失败 (返回码: " + outParams.ReturnValue + ")");
+        }
+        serverPid = outParams.ProcessId;
+      } catch (e) {
+        setStatus(['<div class="error">启动服务失败：' + e.message + '</div>']);
+        return;
+      }
+
+      setButtons(true, false);
+      setStatus([
+        '<div class="success">服务进程已启动（PID ' + serverPid + '）</div>',
+        '<div class="info">正在进行健康检查...</div>'
+      ]);
+      waitForServerReady(0, 24);
+    }
+
+    function restartServer() {
+      stopHealthMonitor();
+      try {
+        if (serverPid > 0) {
+          shell.Run("taskkill /F /PID " + serverPid, 0, true);
+        }
+      } catch (e) {}
+      serverPid = 0;
+      if (isPortBusy()) {
+        if (!killPort(port)) return;
+        sleep(800);
+      }
+      startup();
+    }
+
+    function stopServer() {
+      stopHealthMonitor();
+      try {
+        if (serverPid > 0) shell.Run("taskkill /F /PID " + serverPid, 0, true);
+        else if (isPortBusy()) killPort(port);
+      } catch (e) {}
+      serverPid = 0;
+      window.close();
+    }
+
+    window.onbeforeunload = function() {
+      stopHealthMonitor();
+      try {
+        if (serverPid > 0) shell.Run("taskkill /F /PID " + serverPid, 0, true);
+      } catch (e) {}
+      serverPid = 0;
+    };
+
+    applyAppVersion(readAppVersion());
+    startup();
+  </script>
+</body>
+</html>

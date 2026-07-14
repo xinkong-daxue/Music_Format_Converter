@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>操作指引</title>
+    <!-- 引入统一的 CSS -->
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<!-- 使用 style.css 里新定义的 flex-center-body 类实现居中 -->
+<body class="flex-center-body">
+
+    <div class="card">
+        <h2 class="natural-title italic mb-6" style="margin-bottom: 30px;">操作步骤</h2>
+        
+        <div class="step">
+            <strong>第一步</strong>
+            <button class="btn-step" onclick="doAction('create_folders')">点击我快速新建文件夹到Music_Format_Converter文件夹中</button>
+        </div>
+
+        <div class="step">
+            <strong>第二步</strong>
+            <p>请将你的 <b>.mflac/.mgg</b> 文件放入 <b>input</b> 文件夹中。</p>
+            <!-- 新增的红色提示文字 -->
+            <p class="warning-text">（一定要打开QQ音乐并播放歌曲才能进行第三步，否则output文件夹不会有文件）</p>
+        </div>
+
+
+        <div class="step">
+            <strong>第三步</strong>
+            <button class="btn-step btn-blue" onclick="doAction('start_convert')">点我转换为MP3文件到output文件夹中</button>
+        </div>
+
+        <a href="index.html" style="color: #999; text-decoration: none; font-size: 13px; display: block; margin-top: 20px;">← 返回主页</a>
+    </div>
+
+    <!-- 引入统一的 JS -->
+    <script src="script.js"></script>
+</body>
+</html>
